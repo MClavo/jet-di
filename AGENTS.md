@@ -1,36 +1,38 @@
 # Agent Notes
 
-## Repo Shape
+## Repository layout
 
-- Gradle multi-project Java repo: `core`, `processor`, `example`; Java toolchain is 25.
-- `core` owns public annotations/runtime (`io.github.mclavo.jet.annotation`, `io.github.mclavo.jet.context`, `io.github.mclavo.jet.exception`).
-- `processor` is the annotation processor; it is registered by `processor/src/main/resources/META-INF/services/javax.annotation.processing.Processor`.
-- `example` is the runnable integration sample; its entrypoint is `example.io.github.mclavo.jet.App` via the Gradle `application` plugin.
-- `example/README.md` is the canonical guide for the Notification Center example; the root README should link to it instead of duplicating long example snippets.
+- This is a Gradle multi-project repository. The Java toolchain is 25.
+- `core` contains the public annotations, container, registry, and exceptions under `io.github.mclavo.jet`.
+- `processor` contains `io.github.mclavo.jet.JetProcessor`, registered in `processor/src/main/resources/META-INF/services/javax.annotation.processing.Processor`.
+- `example` runs `io.github.mclavo.jet.example.App` through the Gradle `application` plugin. It uses `core` as an implementation dependency and `processor` on the annotation processor path.
 
-## Commands
+## Build and verification
 
-- Build all modules: `./gradlew build`.
-- Run the sample app from the repository root and exercise generated DI wiring: `./gradlew :example:run`.
-- On Windows, run the sample with `./gradlew.bat :example:run`.
-- Current core test task: `./gradlew :core:test`; do not treat it as strong JUnit coverage until `useJUnitPlatform()` is enabled in `core/build.gradle`.
-- Focused JUnit selection currently fails in `core`: `./gradlew :core:test --tests context.io.github.mclavo.jet.JetRegistryTest` returns “No tests found”.
-- No CI workflow, formatter, linter, or pre-commit config is present; do not invent those commands.
+Run these commands from the repository root.
 
-## Framework Wiring Gotchas
+| Task | Command |
+| --- | --- |
+| Build and test all modules | `./gradlew build` |
+| Run core tests | `./gradlew :core:test` |
+| Run the core registry tests | `./gradlew :core:test --tests io.github.mclavo.jet.context.JetRegistryTest` |
+| Run processor integration tests | `./gradlew :processor:test` |
+| Exercise generated wiring and runtime discovery | `./gradlew :example:run` |
 
-- Runtime discovery is generated-code plus `ServiceLoader`, not classpath scanning; processor output writes `META-INF/services/context.io.github.mclavo.jet.BeanDefinition`.
-- Generated definitions construct beans directly on each `apply(...)` call; `JetContext.resolve()` manages lazy singleton caching in `BeanEntry`.
-- Implemented injection paths are constructor parameters and `@Part` method parameters; `@Intake` targets fields in the annotation, but field injection is not implemented.
-- `@Fuel` qualifiers apply to `@Part` methods and constructor/factory parameters; blank qualifiers map to `Qualifier.none()`.
-- `@Maverick` only affects `@Part` methods as primary candidates; `@Jet` classes are generated with `primary(false)`.
-- Type resolution uses the exact registered bean type from generated definitions; do not assume automatic interface/supertype lookup.
-- In the example, `@Part` methods return `NotificationSender` or `MessageFormatter` interfaces intentionally so `JetContext.provide(NotificationSender.class, ...)` and `JetContext.provide(MessageFormatter.class, ...)` work.
-- `ControlTower.run(Class<?>)` currently creates a `JetContext`; the passed class is not used for package scanning or filtering.
+Use `.\gradlew.bat` on Windows. The root `build.gradle` enables JUnit Platform for Java subprojects. GitHub Actions run tests and the example, and publish `core` and `processor` on matching version tags. The Java formatter profile is in `config/formatter/java-formatter.xml`.
 
-## Change Guidance
+## Framework wiring
 
-- If touching annotations or resolution semantics, update both `README.md` and the processor/runtime code paths; the names intentionally differ from standard DI terms.
-- If touching `processor`, verify with `./gradlew :example:run`, not only compilation, because the example confirms annotation processing, ServiceLoader metadata, and runtime resolution together.
-- If touching the Notification Center example, update `example/README.md` first and only keep a short link/summary in the root `README.md`.
-- Treat `build/`, `.gradle/`, IDE metadata, and generated class files as artifacts unless the user explicitly asks about them.
+- The processor recognizes Jakarta Inject's `@Singleton`, `@Inject` for constructor selection, and `@Named` for qualifiers, alongside Jet's `@Factory`, `@Bean`, and `@Primary`. `@Singleton` also marks producer methods declared inside a `@Factory`.
+- Injection runs through constructor and producer method parameters. `@Named` qualifies producer methods and dependency parameters. Blank names are treated as unqualified.
+- Producer methods register their declared return type. The example uses interface return types so lookups for `NotificationSender` and `MessageFormatter` resolve by exact type.
+- A producer method can be primary. Generated class definitions are unqualified and have `primary(false)`.
+- The processor writes `.class` files and `META-INF/services/io.github.mclavo.jet.context.BeanDefinition`. `JetContext` loads definitions with `ServiceLoader` using the thread context class loader. `ControlTower.run(Class<?>)` accepts a bootstrap class that is currently unused.
+- Each `BeanDefinition.apply(...)` call invokes the constructor or factory method. `JetContext` owns lazy singleton caching through `BeanEntry`.
+
+## Change guidance
+
+- When changing annotations or resolution behavior, check the processor, runtime, and root README together.
+- After processor changes, run `./gradlew :processor:test :example:run` to verify generation, service metadata, and runtime resolution.
+- Update [the Notification Center guide](example/README.md) first for example changes. Keep the root README to a short summary and link.
+- Treat `build/`, `.gradle/`, IDE metadata, and generated class files as artifacts unless the task specifically concerns them.

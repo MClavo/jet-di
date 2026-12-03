@@ -1,107 +1,47 @@
-# JET Notification Center Example
+# Notification Center example
 
-This module is the runnable learning example for JET. It shows how the framework wires a small notification center with generated bean definitions, constructor injection, factory methods, qualifiers, and default candidate selection.
+The Notification Center is a deterministic console demo of constructor injection, factory methods, qualifiers, and primary candidates. The email, Slack, and console senders all print to standard output.
 
-The example is deterministic and console-only. It does not use menus, user input, HTTP, databases, or file I/O.
+## Run the demo
 
-## Run It
-
-From the repository root:
+From the repository root, with JDK 25 available:
 
 ```bash
 ./gradlew :example:run
 ```
 
-On Windows PowerShell or CMD:
+On Windows:
 
 ```powershell
 .\gradlew.bat :example:run
 ```
 
-You should see output for the Notification Center, including generated `BeanDefinition` classes being loaded, a multi-level dependency graph, qualified formatter injection, `@Primary` default sender selection, and a direct qualified sender lookup.
+The app prints a deployment alert through Slack using the plain-text formatter, sends a second message through the primary sender, prints JSON and Markdown, and ends with an email sender lookup.
 
-## Example Shape
+## Follow the dependency graph
 
-```text
-example
-+-- src/main/java/org/mclavo/example
-    +-- App.java
-    +-- notification
-        +-- AlertService.java
-        +-- NotificationCenter.java
-        +-- config
-        |   +-- NotificationHangar.java
-        +-- formatter
-        |   +-- MessageFormatter.java
-        |   +-- PlainTextFormatter.java
-        |   +-- JsonFormatter.java
-        |   +-- MarkdownFormatter.java
-        +-- sender
-            +-- NotificationSender.java
-            +-- EmailNotificationSender.java
-            +-- SlackNotificationSender.java
-            +-- ConsoleNotificationSender.java
-```
-
-## What To Read First
-
-Start with `App.java`. It boots JET with `ControlTower.run(App.class)`, asks the `JetContext` for a `NotificationCenter`, runs the demo, and then performs one direct qualified lookup:
+[App.java](src/main/java/io/github/mclavo/jet/example/App.java) starts the context and resolves `NotificationCenter` before running the demo. It then uses a qualifier to look up the email sender directly.
 
 ```java
+JetContext context = ControlTower.run(App.class);
 NotificationCenter notificationCenter = context.provide(NotificationCenter.class);
+notificationCenter.runDemo();
 NotificationSender emailSender = context.provide(NotificationSender.class, "email");
 ```
 
-Then read `NotificationCenter.java`. This is a managed `@Singleton` class that depends on other beans:
-
-```java
-@Singleton
-public final class NotificationCenter {
-    @Inject
-    public NotificationCenter(
-            AlertService alertService,
-            NotificationSender defaultSender,
-            @Named("json") MessageFormatter jsonFormatter,
-            @Named("markdown") MessageFormatter markdownFormatter
-    ) {
-        // Fields assigned here.
-    }
-}
-```
-
-This demonstrates a multi-level dependency graph:
+[NotificationCenter.java](src/main/java/io/github/mclavo/jet/example/notification/NotificationCenter.java) and [AlertService.java](src/main/java/io/github/mclavo/jet/example/notification/AlertService.java) are `@Singleton` beans with `@Inject` constructors. Their dependencies are selected as follows.
 
 ```text
-App
-+-- JetContext
-    +-- NotificationCenter
-        +-- AlertService
-        |   +-- @Named("slack") NotificationSender
-        |   +-- MessageFormatter defaulted by @Primary
-        +-- NotificationSender defaulted by @Primary
-        +-- @Named("json") MessageFormatter
-        +-- @Named("markdown") MessageFormatter
+NotificationCenter
+├── AlertService
+│   ├── NotificationSender named "slack"
+│   └── MessageFormatter selected by @Primary (plain text)
+├── NotificationSender selected by @Primary (Slack)
+├── MessageFormatter named "json"
+└── MessageFormatter named "markdown"
 ```
 
-## Annotation Tour
-
-`@Singleton` marks a class that JET should manage directly. In this example, `NotificationCenter` and `AlertService` are `@Singleton` classes.
-
-`@Inject` selects the constructor JET should use. Constructor parameters are resolved from the active `JetContext`.
-
-`@Factory` marks a factory/configuration class. In this example, `NotificationHangar` owns the sender and formatter factory methods.
-
-`@Bean` or `@Singleton` marks a factory method. The method return type becomes the registered bean type, so the sender methods return `NotificationSender` and the formatter methods return `MessageFormatter`.
-
-`@Named` adds a qualifier. For example, `@Named("email")` lets the app request `context.provide(NotificationSender.class, "email")`.
-
-`@Primary` marks the default candidate when more than one bean exists for the same type. In this example, Slack is the default `NotificationSender`, and plain text is the default `MessageFormatter`.
-
-## Why Factory Methods Return Interfaces
-
-JET resolves by the exact registered bean type. A `@Bean` method returning `NotificationSender` is registered under `NotificationSender.class`. A method returning `EmailNotificationSender` would be registered under `EmailNotificationSender.class` instead.
-
-That is why `NotificationHangar` returns interface types for sender and formatter parts:
+[NotificationHangar.java](src/main/java/io/github/mclavo/jet/example/notification/config/NotificationHangar.java) declares the producers with `@Factory` and `@Bean`. Each producer registers its declared return type, so the sender and formatter methods return `NotificationSender` and `MessageFormatter`. `@Named` distinguishes bindings of the same type. `@Primary` on `slackSender()` and `plainTextFormatter()` selects the default for unqualified requests of those types.
 
 ```java
 @Bean
@@ -111,40 +51,19 @@ public NotificationSender emailSender() {
 }
 ```
 
-This keeps these lookups valid:
+## Try it yourself
 
-```java
-context.provide(NotificationSender.class, "email");
-context.provide(NotificationSender.class);
-context.provide(MessageFormatter.class, "json");
+1. Move `@Primary` from `slackSender()` to `consoleSender()` and rerun the demo. `NotificationCenter` uses the console sender for its unqualified dependency. `AlertService` still uses Slack via `@Named("slack")`.
+2. Move `@Primary` from `plainTextFormatter()` to `markdownFormatter()`. The deployment alert now uses Markdown.
+3. Add a sender implementation, then expose it from a `@Bean` method returning `NotificationSender` with `@Named("sms")`. Resolve it with `context.provide(NotificationSender.class, "sms")`.
+4. Add an uppercase formatter, expose it from a `@Bean` method returning `MessageFormatter` with `@Named("uppercase")`, and add a constructor parameter with the same qualifier to `NotificationCenter`.
+5. Remove `@Primary` from every sender method. The unqualified sender dependency fails with `MultipleBeanCandidateException`.
+6. Request an unknown qualifier such as `context.provide(NotificationSender.class, "pager")`. The lookup fails with `BeanProvisionException`.
+
+## Inspect the generated definitions
+
+After `./gradlew :example:classes`, look under `example/build/classes/java/main` for `*JetDefinition.class` files. The list of generated providers is in `META-INF/services/io.github.mclavo.jet.context.BeanDefinition` under that same directory. To disassemble a class with the JDK, run this from the repository root:
+
+```bash
+javap -c -classpath example/build/classes/java/main 'io.github.mclavo.jet.example.notification.AlertService$JetDefinition'
 ```
-
-## Experiments
-
-1. Change the default sender.
-Move `@Primary` from `slackSender()` to `consoleSender()` in `NotificationHangar`, then run `./gradlew :example:run` again. The unqualified `NotificationSender` injection should switch to console.
-
-2. Change the default formatter.
-Move `@Primary` from `plainTextFormatter()` to `markdownFormatter()`, then run the example. The unqualified formatter injected into `AlertService` should produce Markdown.
-
-3. Add a new qualified sender.
-Create an `SmsNotificationSender`, add a `@Bean @Named("sms")` method returning `NotificationSender`, then resolve it from `App` with `context.provide(NotificationSender.class, "sms")`.
-
-4. Add a new qualified formatter.
-Create a formatter such as `UppercaseFormatter`, add a `@Bean @Named("uppercase")` method returning `MessageFormatter`, then inject it into `NotificationCenter` with `@Named("uppercase") MessageFormatter uppercaseFormatter`.
-
-5. Trigger an ambiguity error on purpose.
-Remove `@Primary` from the sender parts while keeping multiple `NotificationSender` parts, then request `context.provide(NotificationSender.class)`. JET should report that multiple candidates exist.
-
-6. Trigger a missing bean error on purpose.
-Ask for a qualifier that does not exist, such as `context.provide(NotificationSender.class, "pager")`. JET should report that it cannot provision that bean.
-
-7. Inspect generated code.
-After a build, look under `example/build/generated/sources/annotationProcessor/java/main`. The generated definitions show how JET turns annotations into runtime metadata loaded through `ServiceLoader`.
-
-## Keep In Mind
-
-- Re-run `./gradlew :example:run` after changing annotations so annotation processing regenerates metadata.
-- `@Primary` applies to `@Bean` methods, not `@Singleton` classes.
-- Field and method injection are not implemented; use constructor injection with `@Inject`.
-- Type resolution uses the exact registered return type of a `@Bean` method.

@@ -1,44 +1,32 @@
 # Jet Processor
 
-Annotation processor that generates runtime `BeanDefinition` classes consumed by JET.
+`processor` generates `BeanDefinition` implementations during compilation. Put it on the annotation processor path and use `core` as an application dependency. See the [root installation guide](../README.md#installation) for the dependency declarations.
 
-## What it does
+## What gets generated
 
-- Processes `@Singleton` classes and generates one definition class per type.
-- Processes `@Factory` classes and generates definitions for each enclosed `@Bean` or `@Singleton` method.
-- Generates `.class` files in the bean's package using the Java 25 Class-File API.
-- Emits `META-INF/services/io.github.mclavo.jet.context.BeanDefinition` in class output so runtime can load definitions through `ServiceLoader`.
-- Registers itself as a Java processor via `META-INF/services/javax.annotation.processing.Processor`.
+| Declaration | Generated definition |
+| --- | --- |
+| Concrete class or record annotated `@Singleton` | A definition registered under that type. |
+| `@Factory` with one or more producer methods | A definition for the factory, plus one definition per declared `@Bean` or `@Singleton` method. |
+| Producer method inside a `@Factory` | A definition registered under its declared return type. An instance producer resolves its factory through `BeanProvider`. A static producer is invoked directly. |
 
-## Main classes
+`@Named` on a producer method sets the binding's qualifier. `@Named` on constructor and producer method parameters sets the qualifier for their lookups. Blank names are treated as unqualified. `@Primary` marks producer definitions as primary. Class definitions are unqualified and have `primary(false)`.
 
-- `JetProcessor`: round coordinator; dispatches `@Singleton` and `@Factory` processing and writes service metadata when processing ends.
-- `SingletonDefinitionAnalyzer`: builds `BeanSpec` for class beans and validates constructor injection rules.
-- `FactoryDefinitionAnalyzer`: builds `BeanSpec` for `@Bean` or `@Singleton` method beans, including qualifier and primary flags.
-- `DefinitionBytecodeGenerator`: emits `BeanDefinition` bytecode with metadata methods and direct construction in `apply(...)`.
-- `DependencyEmitter`: emits dependency resolution calls through `BeanProvider`.
+## Generation pipeline
 
-## Generation flow
+1. `javac` discovers `io.github.mclavo.jet.JetProcessor` through `META-INF/services/javax.annotation.processing.Processor` in the processor JAR.
+2. In regular processing rounds, `JetProcessor` dispatches class and factory method analysis. `SingletonDefinitionAnalyzer` and `FactoryDefinitionAnalyzer` create `BeanSpec` values with the binding type, qualifier, primary flag, and construction strategy.
+3. `DefinitionBytecodeGenerator` uses the Java Class-File API to generate `.class` files in the declaring package. `DependencyEmitter` emits `BeanProvider.provide(...)` calls for the arguments. `ClassFileWriter` writes the bytecode through `Filer`.
+4. In the final round, if generation succeeded and there are definitions, `ServiceMetadataWriter` writes their sorted binary names to `META-INF/services/io.github.mclavo.jet.context.BeanDefinition` in class output. At runtime, `ServiceLoader` reads that index.
 
-1. `JetProcessor.process(...)` gathers elements for `@Singleton` and `@Factory`.
-2. For each `@Factory`, it first generates a definition for the factory class itself, then one definition per `@Bean` or `@Singleton` method.
-3. Analyzers produce `BeanSpec` values with bean type, qualifier, primary flag, and constructor or factory creation metadata.
-4. `DefinitionBytecodeGenerator` converts each spec into bytecode and `ClassFileWriter` writes the class through `Filer`. Each `apply(...)` invocation calls the constructor or `@Bean` factory directly, resolving dependencies through the supplied `BeanProvider`.
-5. On the final round (`processingOver()`), all generated definition FQCNs are written to ServiceLoader metadata.
+Generated class names end in `$JetDefinition`. Type definitions use the bean's binary name as the prefix. Producer definitions include the factory binary name, method name, and a signature hash to distinguish overloads. Each `apply(...)` call runs the generated construction path. `JetContext` handles singleton caching.
 
-## Resolution metadata rules
+## Validation
 
-- `@Named` on `@Bean` or `@Singleton` methods sets produced-bean qualifier (`Qualifier.of(...)`); blank/missing value maps to `Qualifier.none()`.
-- `@Named` on constructor or method parameters produces qualified `beanProvider.provide(...)` calls.
-- `@Primary` marks `@Bean` definitions as primary.
-- `@Singleton` class definitions are always generated with `primary(false)`.
-- Generated definitions do not cache instances. `JetContext.resolve()` owns singleton lifecycle management, storing instances in `BeanEntry` under its existing entry lock.
+- Use a top-level class or a static nested class for class beans and factories with producers. The processor rejects non-static member classes because their constructors require an enclosing instance.
+- If a type has one constructor, the processor selects it. If it has several, mark exactly one with `@Inject`.
+- Use public, protected, or package-access constructors and producer methods. The processor rejects a private selected constructor or a private producer method.
+- Use reference types for dependencies and producer return values. Primitive dependencies and primitive or `void` return types cause generation errors.
+- Invalid declarations, generated name collisions, and output failures are reported as compiler errors.
 
-## Validation and diagnostics
-
-- `SingletonDefinitionAnalyzer` rejects non-static inner bean classes before constructor or dependency analysis, with a diagnostic suggesting a static nested or top-level class. Static nested beans remain supported.
-- `SingletonDefinitionAnalyzer` enforces constructor selection: if a class has multiple constructors, exactly one must be annotated with `@Inject`. The selected constructor must not be private; package-access constructors remain supported.
-- `FactoryDefinitionAnalyzer` rejects private `@Bean` or `@Singleton` factory methods before dependency analysis or bytecode generation.
-- Invalid elements or generation constraints are reported as compiler errors (`DefinitionFactoryException` messages).
-- Re-generation conflicts from `Filer` are reported as warnings.
-- I/O failures while writing source or metadata are reported as compiler errors.
+Run `./gradlew :processor:test :example:run` from the repository root. The integration tests compile Java fixtures and load their generated classes. The example exercises the same pipeline through Gradle and the application runtime.
