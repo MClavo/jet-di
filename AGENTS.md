@@ -25,7 +25,7 @@ Use `.\gradlew.bat` on Windows. The root `build.gradle` enables JUnit Platform f
 
 - The processor recognizes Jakarta Inject's `@Singleton`, `@Inject` for constructor selection, and `@Named` for qualifiers, alongside Jet's `@Factory`, `@Bean`, and `@Primary`. `@Singleton` also marks producer methods declared inside a `@Factory`.
 - Injection runs through constructor and producer method parameters. `@Named` qualifies producer methods and dependency parameters. Blank names are treated as unqualified.
-- Producer methods register their declared return type. The example uses interface return types so lookups for `NotificationSender` and `MessageFormatter` resolve by exact type.
+- The runtime registers each definition under its type, its superclasses, and its direct and inherited interfaces. A producer definition's type is its declared return type.
 - A producer method can be primary. Generated class definitions are unqualified and have `primary(false)`.
 - The processor writes `.class` files and `META-INF/services/io.github.mclavo.jet.context.BeanDefinition`. `JetContext` loads definitions with `ServiceLoader` using the thread context class loader. `ControlTower.run(Class<?>)` accepts a bootstrap class that is currently unused.
 - Each `BeanDefinition.apply(...)` call invokes the constructor or factory method. `JetContext` owns lazy singleton caching through `BeanEntry`.

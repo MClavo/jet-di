@@ -11,7 +11,7 @@ From the repository root with JDK 25 available, run `./gradlew :example:run` (`.
 
 ## Installation
 
-Use JDK 25 for compilation and runtime. Add `jet-core` to the application's dependencies and configure `jet-processor` on the compiler's annotation processor path. The snippets use version `0.5.2` from [gradle.properties](gradle.properties).
+Use JDK 25 for compilation and runtime. Add `jet-core` to the application's dependencies and configure `jet-processor` on the compiler's annotation processor path. The snippets use version `0.5.3` from [gradle.properties](gradle.properties).
 
 ### Gradle
 
@@ -21,8 +21,8 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.mclavo:jet-core:0.5.2'
-    annotationProcessor 'io.github.mclavo:jet-processor:0.5.2'
+    implementation 'io.github.mclavo:jet-core:0.5.3'
+    annotationProcessor 'io.github.mclavo:jet-processor:0.5.3'
 }
 ```
 
@@ -35,7 +35,7 @@ For Maven 3, add `jet-core` under `<dependencies>` and configure the annotation 
     <dependency>
         <groupId>io.github.mclavo</groupId>
         <artifactId>jet-core</artifactId>
-        <version>0.5.2</version>
+        <version>0.5.3</version>
     </dependency>
 </dependencies>
 
@@ -51,7 +51,7 @@ For Maven 3, add `jet-core` under `<dependencies>` and configure the annotation 
                     <path>
                         <groupId>io.github.mclavo</groupId>
                         <artifactId>jet-processor</artifactId>
-                        <version>0.5.2</version>
+                        <version>0.5.3</version>
                     </path>
                 </annotationProcessorPaths>
             </configuration>
@@ -68,10 +68,10 @@ For Maven 3, add `jet-core` under `<dependencies>` and configure the annotation 
 | `jakarta.inject.Inject` | Selects the constructor when a bean class or factory has multiple constructors. Jet uses the sole constructor automatically when there is only one. |
 | `jakarta.inject.Named` | Sets the qualifier on a producer method or a constructor or producer parameter. Blank names are treated as unqualified. |
 | `io.github.mclavo.jet.annotation.Factory` | Marks a class or record that groups producer methods. A factory with producers also receives its own definition. |
-| `io.github.mclavo.jet.annotation.Bean` | Marks a producer method declared inside a `@Factory`. The method's declared return type is registered. |
+| `io.github.mclavo.jet.annotation.Bean` | Marks a producer method declared inside a `@Factory`. The method's declared return type defines the bean's type. |
 | `io.github.mclavo.jet.annotation.Primary` | Gives a producer priority when choosing among multiple matching candidates. |
 
-Start a context with `ControlTower.run(App.class)` and request a bean with `context.provide(MyService.class)`. Lookups use the exact registered type. An unqualified request considers every bean of that type. A named lookup such as `context.provide(MyService.class, "default")` filters by qualifier first. Jet returns a sole candidate or a unique primary. Missing and ambiguous lookups raise `BeanProvisionException` and `MultipleBeanCandidateException`, respectively.
+Start a context with `ControlTower.run(App.class)` and request a bean with `context.provide(MyService.class)`. Jet registers each bean under its declared type, its superclasses, and its direct and inherited interfaces. An unqualified request considers every candidate registered for the requested type. A named lookup such as `context.provide(MyService.class, "default")` filters by qualifier first. Jet returns a sole candidate or a unique primary. Missing and ambiguous lookups raise `BeanProvisionException` and `MultipleBeanCandidateException`, respectively.
 
 The processor writes definition classes and `META-INF/services/io.github.mclavo.jet.context.BeanDefinition` to the compilation output. `JetContext` loads these providers using the thread context class loader. The class passed to `ControlTower.run(...)` is currently unused. Each context creates bean instances on demand, reuses them on later lookups, and reports circular dependencies via `CircularDependencyException`.
 

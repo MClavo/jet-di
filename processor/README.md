@@ -6,9 +6,11 @@
 
 | Declaration | Generated definition |
 | --- | --- |
-| Concrete class or record annotated `@Singleton` | A definition registered under that type. |
+| Concrete class or record annotated `@Singleton` | A definition whose type is the annotated class or record. |
 | `@Factory` with one or more producer methods | A definition for the factory, plus one definition per declared `@Bean` or `@Singleton` method. |
-| Producer method inside a `@Factory` | A definition registered under its declared return type. An instance producer resolves its factory through `BeanProvider`. A static producer is invoked directly. |
+| Producer method inside a `@Factory` | A definition whose type is the declared return type. An instance producer resolves its factory through `BeanProvider`. A static producer is invoked directly. |
+
+At runtime, the registry indexes each definition under its type, its superclasses, and its direct and inherited interfaces.
 
 `@Named` on a producer method sets the binding's qualifier. `@Named` on constructor and producer method parameters sets the qualifier for their lookups. Blank names are treated as unqualified. `@Primary` marks producer definitions as primary. Class definitions are unqualified and have `primary(false)`.
 

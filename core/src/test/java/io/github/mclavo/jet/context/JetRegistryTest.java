@@ -1,6 +1,7 @@
 package io.github.mclavo.jet.context;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,34 @@ import org.junit.jupiter.api.Test;
 import io.github.mclavo.jet.exception.MultipleBeanCandidateException;
 
 class JetRegistryTest {
+
+    @Test
+    void should_share_one_entry_across_the_type_hierarchy() {
+        JetRegistry registry = new JetRegistry();
+        Qualifier qualifier = Qualifier.of("child");
+        registry.register(new TestDefinition<>(new Child(), Child.class, qualifier, false));
+
+        BeanEntry<Child> entry = registry.resolveEntry(Child.class, qualifier).orElseThrow();
+        assertSame(entry, registry.resolveEntry(Parent.class, qualifier).orElseThrow());
+        assertSame(entry, registry.resolveEntry(Left.class, qualifier).orElseThrow());
+        assertSame(entry, registry.resolveEntry(Right.class, qualifier).orElseThrow());
+        assertSame(entry, registry.resolveEntry(Root.class, qualifier).orElseThrow());
+        assertSame(entry, registry.resolveEntry(Object.class, qualifier).orElseThrow());
+    }
+
+    @Test
+    void should_resolve_primary_and_qualified_candidates_through_a_shared_interface() {
+        JetRegistry registry = new JetRegistry();
+        Qualifier parentQualifier = Qualifier.of("parent");
+        registry.register(new TestDefinition<>(new Parent(), Parent.class, parentQualifier, false));
+        registry.register(new TestDefinition<>(new Child(), Right.class, Qualifier.of("right"), true));
+
+        assertSame(registry.resolveEntry(Right.class, Qualifier.none()).orElseThrow(),
+                registry.resolveEntry(Root.class, Qualifier.none()).orElseThrow());
+        assertSame(registry.resolveEntry(Parent.class, parentQualifier).orElseThrow(),
+                registry.resolveEntry(Root.class, parentQualifier).orElseThrow());
+        assertTrue(registry.resolveEntry(Child.class, Qualifier.none()).isEmpty());
+    }
 
     @Test
     void should_register_and_resolve_single_definition_when_no_qualifier_is_used() {
@@ -159,6 +188,21 @@ class JetRegistryTest {
 
         // then
         assertTrue(exception.getMessage().contains("Qualifier cannot be null"));
+    }
+
+    private interface Root {
+    }
+
+    private interface Left extends Root {
+    }
+
+    private interface Right extends Root {
+    }
+
+    private static class Parent implements Left {
+    }
+
+    private static final class Child extends Parent implements Right {
     }
 
     private static final class TestDefinition<T> implements BeanDefinition<T> {

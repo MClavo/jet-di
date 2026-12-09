@@ -1,10 +1,7 @@
 package io.github.mclavo.jet.context;
 
 import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Deque;
-import java.util.List;
 import java.util.Optional;
 import java.util.ServiceLoader;
 import java.util.stream.Collectors;
@@ -18,7 +15,12 @@ import io.github.mclavo.jet.exception.CircularDependencyException;
  */
 public class JetContext implements BeanProvider {
     private final JetRegistry registry;
-    private final ThreadLocal<Deque<BeanKey<?>>> resolutionStack = ThreadLocal.withInitial(ArrayDeque::new);
+    private final ThreadLocal<Deque<ResolutionFrame>> resolutionStack = ThreadLocal.withInitial(ArrayDeque::new);
+
+    private record ResolutionFrame(
+        BeanEntry<?> entry,
+        BeanKey<?> key
+    ) {}
 
     /**
      * Creates a context and eagerly loads {@code BeanDefinition} services.
@@ -44,7 +46,6 @@ public class JetContext implements BeanProvider {
         return provide(key, Qualifier.of(qualifier));
     }
 
-
     // ────────────────────────── Private Methods ──────────────────────────
 
     /**
@@ -58,19 +59,20 @@ public class JetContext implements BeanProvider {
 
         try {
             for (BeanDefinition<?> definition : definitionLoader) {
-                //System.out.println("Loaded BeanDefinition: " + definition.getClass().getName());
+                // System.out.println("Loaded BeanDefinition: " +
+                // definition.getClass().getName());
                 registry.register(definition);
             }
 
         } catch (Exception e) {
             throw new BeanDefinitionLoadingException(
-                    "Failed to load BeanDefinitions from ServiceLoader",
-                    e);
+                "Failed to load BeanDefinitions from ServiceLoader",
+                e
+            );
         }
     }
 
-
-    /**     
+    /**
      * Core resolution method that handles bean lookup, instantiation, and circular
      * dependency detection.
      *
@@ -80,7 +82,7 @@ public class JetContext implements BeanProvider {
      */
     private <T> T resolve(Class<T> beanType, Qualifier qualifier) {
         validateQualifierAndType(beanType, qualifier);
-        
+
         Optional<BeanEntry<T>> entryOpt = registry.resolveEntry(beanType, qualifier);
         if (entryOpt.isEmpty()) {
             throw new BeanProvisionException(buildBeanProvisionMessage(beanType, qualifier));
@@ -93,13 +95,13 @@ public class JetContext implements BeanProvider {
             return existing;
         }
 
-        Deque<BeanKey<?>> stack = resolutionStack.get();
+        Deque<ResolutionFrame> stack = resolutionStack.get();
         BeanKey<T> key = BeanKey.of(beanType, qualifier);
-        if (stack.contains(key)) {
+        if (stack.stream().anyMatch(resolution -> resolution.entry() == entry)) {
             throw new CircularDependencyException(buildCircularDependencyMessage(stack, key));
         }
 
-        stack.push(key);
+        stack.push(new ResolutionFrame(entry, key));
         try {
             synchronized (entry) {
                 T instance = entry.instance();
@@ -120,7 +122,7 @@ public class JetContext implements BeanProvider {
     }
 
     private <T> void validateQualifierAndType(Class<T> type, Qualifier qualifier) {
-        if(type == null) {
+        if (type == null) {
             throw new IllegalArgumentException("Bean type cannot be null");
         }
 
@@ -129,26 +131,23 @@ public class JetContext implements BeanProvider {
         }
     }
 
-
-    //  ────────────────────────── Error Messages Builders ──────────────────────────
+    // ────────────────────────── Error Messages Builders ──────────────────────────
 
     private <T> String buildBeanProvisionMessage(Class<T> beanType, Qualifier qualifier) {
         StringBuilder message = new StringBuilder("No bean candidate found for ")
-                .append(beanType.getName());
+            .append(beanType.getName());
         if (qualifier != null && !qualifier.isNone()) {
             message.append(" with qualifier '").append(qualifier).append("'");
         }
         return message.toString();
     }
 
-    private String buildCircularDependencyMessage(Deque<BeanKey<?>> stack, BeanKey<?> repeatedKey) {
-        List<BeanKey<?>> path = new ArrayList<>(stack);
-        Collections.reverse(path);
-        path.add(repeatedKey);
-
+    private String buildCircularDependencyMessage(Deque<ResolutionFrame> stack, BeanKey<?> repeatedKey) {
         return "Circular dependency detected: "
-                + path.stream().map(BeanKey::toString).collect(Collectors.joining(" -> "));
+            + stack.reversed().stream()
+                .map(resolution -> resolution.key().toString())
+                .collect(Collectors.joining(" -> "))
+            + " -> " + repeatedKey;
     }
-
 
 }

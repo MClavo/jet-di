@@ -1,8 +1,10 @@
 package io.github.mclavo.jet.context;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
@@ -12,42 +14,26 @@ import io.github.mclavo.jet.exception.MultipleBeanCandidateException;
  * Concurrent registry for instantiated beans and generated bean definitions.
  */
 final class JetRegistry {
-    /*
-     * List<BeanEntry<?>> is simpler to manage that a map, as this frameworks is not
-     * designed for
-     * high performance or large bean counts, and it allows more flexible resolution
-     * strategies.
-     */
+    // Replace each candidate list on registration so lookups see a stable snapshot.
     private final ConcurrentMap<Class<?>, List<BeanEntry<?>>> registry = new ConcurrentHashMap<>();
 
 
     // ────────────────────────── Register ──────────────────────────
 
     /**
-     * Registers a bean definition, ensuring no duplicates for the same type and
-     * qualifier.
+     * Registers one entry under the definition's type and its supertypes.
      */
     void register(BeanDefinition<?> definition) {
-
-        if (!registry.containsKey(definition.type())) {
-            List<BeanEntry<?>> entries = new ArrayList<>();
-            BeanEntry<?> entry = new BeanEntry<>(definition);
-            entries.add(entry);
-            registry.put(definition.type(), entries);
-
-        } else {
-            List<BeanEntry<?>> entries = registry.get(definition.type());
-            /*
-            for (BeanEntry<?> entry : entries) {
-                if (entry.qualifier().equals(definition.qualifier())) {
-                    throw new DuplicateBeanDefinitionException("Duplicate Bean for "
-                    + definition.type() + " with qualifier " + definition.qualifier());
+        BeanEntry<?> entry = new BeanEntry<>(definition);
+        for (Class<?> type : collectTypes(definition.type())) {
+            registry.compute(type, (key, existing) -> {
+                List<BeanEntry<?>> entries = new ArrayList<>();
+                if (existing != null) {
+                    entries.addAll(existing);
                 }
-            } 
-            */
-
-            BeanEntry<?> entry = new BeanEntry<>(definition);
-            entries.add(entry);
+                entries.add(entry);
+                return entries;
+            });
         }
     }
 
@@ -82,6 +68,29 @@ final class JetRegistry {
 
 
     // ────────────────────────── Private Methods ──────────────────────────
+
+    private static Set<Class<?>> collectTypes(Class<?> type) {
+        Set<Class<?>> types = new HashSet<>();
+        collectTypes(type, types);
+        return types;
+    }
+
+    private static void collectTypes(Class<?> type, Set<Class<?>> types) {
+        if (!types.add(type)) {
+            return;
+        }
+
+        Class<?> superclass = type.getSuperclass();
+        if (superclass != null) {
+            collectTypes(superclass, types);
+        } else if (type.isInterface()) {
+            types.add(Object.class);
+        }
+
+        for (Class<?> implementedInterface : type.getInterfaces()) {
+            collectTypes(implementedInterface, types);
+        }
+    }
 
     @SuppressWarnings("unchecked")
     private <T> BeanEntry<T> getBeanEntry(Class<T> type) {

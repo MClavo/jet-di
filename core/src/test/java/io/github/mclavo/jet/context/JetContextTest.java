@@ -51,7 +51,7 @@ class JetContextTest {
     }
 
     @Test
-    void should_cache_singleton_when_definition_is_resolved_multiple_times() throws Exception {
+    void should_cache_singleton_across_declared_type_and_supertypes() throws Exception {
         // given
         JetContext context = new JetContext();
         JetRegistry registry = extractRegistry(context);
@@ -67,6 +67,24 @@ class JetContextTest {
 
         // then
         assertSame(first, second);
+        assertSame(first, context.provide(Record.class));
+        assertSame(first, context.provide(SingletonType.class));
+        assertEquals(1, creations.get());
+    }
+
+    @Test
+    void should_detect_circular_dependency_when_same_entry_is_requested_by_interface() throws Exception {
+        JetContext context = new JetContext();
+        AtomicInteger creations = new AtomicInteger();
+        extractRegistry(context).register(new TestDefinition<>(() -> {
+            creations.incrementAndGet();
+            return (SingletonBean) context.provide(SingletonType.class);
+        }, SingletonBean.class, Qualifier.none(), false));
+
+        CircularDependencyException exception = assertThrows(
+                CircularDependencyException.class, () -> context.provide(SingletonBean.class));
+
+        assertTrue(exception.getMessage().contains(SingletonType.class.getName()));
         assertEquals(1, creations.get());
     }
 
@@ -76,7 +94,10 @@ class JetContextTest {
         return (JetRegistry) registryField.get(context);
     }
 
-    private record SingletonBean() {
+    private interface SingletonType {
+    }
+
+    private record SingletonBean() implements SingletonType {
     }
 
     private record Alpha(Beta beta) {

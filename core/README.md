@@ -12,18 +12,18 @@
 
 `ControlTower.run(Class<?>)` creates a `JetContext`, which loads `BeanDefinition` providers with `ServiceLoader` using the thread context class loader. The bootstrap class is currently unused. Keep the generated definitions and their `META-INF/services/io.github.mclavo.jet.context.BeanDefinition` resource on the runtime classpath.
 
-`JetContext.provide(...)` looks up the exact registered `Class<?>`. A class bean registers its own type, and a factory method registers its declared return type. The lookup can take a `String` or a `Qualifier`. `Qualifier.of(...)` turns null or blank strings into `Qualifier.none()` and preserves nonblank strings as supplied.
+`JetContext.provide(...)` looks up the requested `Class<?>`. The registry indexes each bean under its own type, every superclass, and every direct or inherited interface. For a factory method, the hierarchy starts at its declared return type. Every reference-type bean is also indexed under `Object`. The lookup can take a `String` or a `Qualifier`. `Qualifier.of(...)` turns null or blank strings into `Qualifier.none()` and preserves nonblank strings as supplied.
 
 | Request | Candidates considered |
 | --- | --- |
 | `provide(type)` or `provide(type, Qualifier.none())` | All entries registered for the type, including named entries. |
-| `provide(type, "name")` or `provide(type, Qualifier.of("name"))` | Entries registered for the exact type and qualifier. |
+| `provide(type, "name")` or `provide(type, Qualifier.of("name"))` | Entries registered for the requested type with the matching qualifier. |
 
 A single candidate wins. If several remain, exactly one must be primary. Multiple candidates without a unique primary raise `MultipleBeanCandidateException`. An empty result raises `BeanProvisionException`. The registry allows multiple registrations for a type and qualifier and checks ambiguity during lookup.
 
 ## Instance lifecycle
 
-`JetContext` creates each bean on first use and caches it in its `BeanEntry` within that context. Initialization is synchronized on the entry. A thread-local stack tracks active requests and reports circular dependencies with their resolution path.
+`JetContext` creates each bean on first use and caches it in the same `BeanEntry` for all its registered types within that context. Initialization is synchronized on the entry. A thread-local stack tracks active entries and reports circular dependencies with their resolution path.
 
 A generated `BeanDefinition` exposes `type()`, `qualifier()`, `primary()`, and `apply(BeanProvider)`. Each direct call to `apply(...)` invokes the constructor or factory method again. `JetContext` handles caching for container lookups.
 

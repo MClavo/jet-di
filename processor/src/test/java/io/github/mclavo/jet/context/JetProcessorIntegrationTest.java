@@ -163,6 +163,119 @@ class JetProcessorIntegrationTest {
     }
 
     @Test
+    void should_inject_singleton_through_direct_and_inherited_interfaces(@TempDir Path tempDir) throws Exception {
+        String components = "org.acme.interfaces.Components";
+        Compilation compilation = compile(tempDir, components, """
+            package org.acme.interfaces;
+
+            import jakarta.inject.Singleton;
+
+            public class Components {
+                public interface Sender {
+                }
+
+                public interface MessageSender extends Sender {
+                }
+
+                public interface HealthCheck {
+                }
+
+                public abstract static class BaseSender implements MessageSender {
+                }
+
+                @Singleton
+                public static class EmailSender extends BaseSender implements HealthCheck {
+                }
+
+                @Singleton
+                public record Delivery(Sender sender, MessageSender messageSender, HealthCheck healthCheck) {
+                }
+            }
+            """);
+
+        assertSuccessfulCompilation(compilation);
+
+        withCompiledClasses(compilation, classLoader -> {
+            JetContext context = new JetContext();
+            Class<?> deliveryType = classLoader.loadClass(components + "$Delivery");
+            Class<?> senderType = classLoader.loadClass(components + "$Sender");
+            Class<?> emailSenderType = classLoader.loadClass(components + "$EmailSender");
+
+            Object delivery = context.provide(deliveryType);
+            Object emailSender = context.provide(emailSenderType);
+
+            assertEquals(emailSenderType, emailSender.getClass());
+            assertSame(emailSender, deliveryType.getMethod("sender").invoke(delivery));
+            assertSame(emailSender, deliveryType.getMethod("messageSender").invoke(delivery));
+            assertSame(emailSender, deliveryType.getMethod("healthCheck").invoke(delivery));
+            assertSame(emailSender, context.provide(senderType));
+        });
+    }
+
+    @Test
+    void should_inject_concrete_producer_results_by_interface_with_primary_and_named_selection(@TempDir Path tempDir)
+        throws Exception {
+        String components = "org.acme.interfaces.DeliveryConfig";
+        Compilation compilation = compile(tempDir, components, """
+            package org.acme.interfaces;
+
+            import io.github.mclavo.jet.annotation.Bean;
+            import io.github.mclavo.jet.annotation.Factory;
+            import io.github.mclavo.jet.annotation.Primary;
+            import jakarta.inject.Named;
+
+            @Factory
+            public class DeliveryConfig {
+                public interface Sender {
+                }
+
+                public static class EmailSender implements Sender {
+                }
+
+                public static class SmsSender implements Sender {
+                }
+
+                public record Delivery(Sender defaultSender, Sender backupSender) {
+                }
+
+                @Bean @Primary
+                public EmailSender emailSender() {
+                    return new EmailSender();
+                }
+
+                @Bean @Named("sms")
+                public SmsSender smsSender() {
+                    return new SmsSender();
+                }
+
+                @Bean
+                public Delivery delivery(Sender defaultSender, @Named("sms") Sender backupSender) {
+                    return new Delivery(defaultSender, backupSender);
+                }
+            }
+            """);
+
+        assertSuccessfulCompilation(compilation);
+
+        withCompiledClasses(compilation, classLoader -> {
+            JetContext context = new JetContext();
+            Class<?> deliveryType = classLoader.loadClass(components + "$Delivery");
+            Class<?> senderType = classLoader.loadClass(components + "$Sender");
+            Class<?> emailSenderType = classLoader.loadClass(components + "$EmailSender");
+            Class<?> smsSenderType = classLoader.loadClass(components + "$SmsSender");
+
+            Object delivery = context.provide(deliveryType);
+            Object defaultSender = deliveryType.getMethod("defaultSender").invoke(delivery);
+            Object backupSender = deliveryType.getMethod("backupSender").invoke(delivery);
+
+            assertSame(context.provide(emailSenderType), defaultSender);
+            assertSame(context.provide(smsSenderType), backupSender);
+            assertSame(defaultSender, context.provide(senderType));
+            assertSame(backupSender, context.provide(senderType, "sms"));
+        });
+    }
+
+    @Test
     void should_preserve_qualifiers_with_punctuation_quotes_and_backslashes(@TempDir Path tempDir) throws Exception {
         // given
         String qualifier = "quote \"and\\slash";
